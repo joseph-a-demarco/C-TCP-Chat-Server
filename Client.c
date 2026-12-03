@@ -128,7 +128,7 @@ void handle_client(int socket_fd, struct pollfd *pfds)
         }
         buf[numbytes] = '\0';
 
-        printf("client: received %s",buf);
+        printf("%s",buf);
     }
     // if ((*pfds)[SOCKET_INDEX].revents & POLLOUT) {
     //     // handle socket output event
