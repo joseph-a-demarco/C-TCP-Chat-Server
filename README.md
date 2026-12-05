@@ -1,55 +1,123 @@
-The core functionality requirements of the chat program will include:
+# TCP Chat Server and Client
 
-•	TCP server, listens for incoming connections.
+**Author:** Joseph DeMarco  
+**Course:** Unix & C Programming  
+**Project:** Final Project
 
-•	Multiple clients can connect simultaneously.
+## 1. Project Description
 
-•	Clients choose a username.
+A TCP-based chat application using C. A server accepts multiple simultaneous client connections and manages user registration, chat rooms, message broadcasting, and private messaging.
 
-•	Clients can send messages to everyone in a common chat room.
+One `server` executable is run to start the chat application, and clients connect by running the `client` executable. New users must register before they are permitted to access chat functionalities. Use the `/user <username>` command to register (e.g. `/user joe`).
 
-•	Clients can disconnect gracefully.
+## 2. Features Implemented
 
-•	Server broadcasts join and leave notifications.
+- TCP server listens for incoming connections on port **8000**.
+- Multiple clients can connect simultaneously.
+- Clients register with a unique username.
+- Clients can send messages to other users in their current chat room.
+- Messages include the sender's username and current room.
+- Join and leave notifications are broadcast to room members.
+- Clients can switch between predefined chat rooms:
+  - General
+  - Engineering
+  - Software Developers
+  - Support
+  - Random
+- Clients can send private messages to another connected user.
+- Clients can list available rooms.
+- Clients can list all connected, registered users.
+- Clients can list users in their current room.
+- Clients can view available commands using `/help`.
+- The server detects disconnected clients and removes their connections and user information.
+- Invalid commands and several invalid inputs produce error messages rather than terminating the server.
 
-These features are under consideration to fulfill the chat-room and private-messaging aspects of the example topic. These are up for discussion considering the individual project and short time frame. One or more of these could be included in the above “Core Functionality” with consideration of how much difficulty or how much time each feature would add:
+## 3. Commands
 
-•	(Likely addition) Multiple chat rooms (e.g., general, engineering, random).
+| Command | Description |
+|---|---|
+| `/user <username>` | Register with a username and join General |
+| `/join <room name>` | Join or switch to a chat room |
+| `/msg <username>: <message>` | Send a private message |
+| `/rooms` | List available chat rooms |
+| `/users` | List connected, registered users |
+| `/users_in_my_room` | List users in the current room |
+| `/help` | Display the help message |
+| `<message>` | Send a message to everyone in the current room |
 
-o	Predefined, static chat rooms to be joined
+Users must register with `/user` before using chat functionality.
 
-•	Clients can join and leave rooms.
+Room names must match the names displayed by `/rooms`. Room names containing spaces should be entered exactly as displayed.
 
-•	Messages are broadcast only to members of the same room.
+## 4. Building the Program
 
-•	Clients can send private messages to another connected user
+To compile the `server` and `client` executables, run:
 
-•	Users can list available rooms.
+```bash
+make
+```
+Remove the compiled executables, run:
 
+```bash
+make clean
+```
 
-For the scope - your core list plus static rooms, joining/leaving a room, messages only to the same room, private messages & list rooms.
+## 5. Implementation Details
 
-happy path only is not enough, do not need to defend against attackers, but server must survive a line that is too long, an unknown command, a private message to a user who does not exist and so on
+- **Sockets:** TCP sockets are used for communication between the server and clients.
+- **`poll()`:** The server monitors the listening socket and all connected clients. The client monitors both standard input and its server socket.
+- **Dynamic # of Users:** The server dynamically expands its arrays of poll file descriptors and connected-user information as additional clients connect.
+- **Message handling:** The server distinguishes between regular chat messages and commands. Regular messages are delivered only to registered users in the sender's current room.
+- **Private messaging:** The server looks up the recipient by username and sends the private message directly to that user's file descriptor.
 
-Either threads or select() is fine
+## 6. Limitations
 
-source files, Makefile and README.txt
+- Chat rooms are predefined and static. Users cannot create new rooms.
+- Usernames must be unique.
+- The server uses a simple message-handling approach. If a message exceeds the receive buffer size or arrives across multiple TCP receives, its chunks may be processed as separate messages rather than reconstructed into one complete line. Messages larger than the max message size are processed as separate messages, rather than dropped.
 
-C programs must compile with no warnings or errors using: gcc -Wall -Wextra (add -pthread if you use threads)
+## 7. Demo and Testing
 
-Each source file must start with a comment containing your names and a description.
+The following steps are useful for feature testing and demonstration:
 
-System calls or the concurrency, meaning processes, pipes, signals, sockets or threads. 
+### Chat setup:
 
+1. Build the project with `make`.
+1. Run the server.
+1. Connect a few clients.
+1. Validate that clients cannot use chat functionality before registering.
+1. Register clients with unique usernames.
+1. Test a non-unique username
+1. Test messaging in the default **General** room.
+1. Test very long message.
 
-Sockets are on 18 Nov and threads on 2 Dec. If your topic needs threads dont wait until the lecture, start with pthreads(7).
+### Command use and further features:
 
-Use the C library, system calls and bash commands, ask me first if you want anything else. Do not use system() or popen().
+1. Test invalid command
+1. Test listing all connected users with `/users`.
+1. Try to join non-existent room.
+1. Test listing available rooms with `/rooms`.
+1. Have a couple of clients join a different room using `/join <room name>`.
+1. Test listing users in the current room with `/users_in_my_room`.
+1. Test messaging in the new room and verify that messages are isolated between rooms.
+1. Verify that room join and leave notifications are sent to the appropriate room members.
+1. Test switching between rooms.
+1. Enter an unknown command and verify that the client receives an error.
+1. Test the `/help` command.
+1. Try command with missing args, e.g. `/msg`
 
-The program must handle bad input, and a client that goes away in the middle, without crashing. Errors print a message to stderr. No zombies, no leaked file descriptors, no data races.
+### Private messaging:
 
-README.txt: what works, what doesnt, how to build and run it, how you tested it, and who did what.
+1. Test private messaging between users in different rooms with `/msg <username>: <message>`.
+1. Attempt to send a private message to a nonexistent user and verify that an error is returned without affecting the server.
 
+### Cleanup
 
+1. Disconnect a client and verify that the server removes the user and continues running.
+1. Look at server logs to show client connect, disconnect, messages, errors, and file descriptor re-use with new client after another disconnects.
+1. Verify that the remaining clients can continue communicating.
+1. Stop the server and clean up build outputs with `make clean`.
 
-References: socket(7), ip(7), unix(7), pthreads(7), pthread_create(3), sigaction(2), K&R ch. 8, UPE ch. 7
+## 8. Contributions
+
+**Joseph DeMarco:** Single developer project. Implemented server and client with internet research. All command inputs, project build resources, and documentation created by Joseph.
