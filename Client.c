@@ -94,7 +94,7 @@ int connect_to_server() {
             continue;
         }
 
-        printf("connected to the server..\n");
+        printf("connected to the server...\n");
         break;
     }
 
@@ -129,21 +129,8 @@ void handle_client(int socket_fd, struct pollfd *pfds)
         buf[numbytes] = '\0';
 
         printf("%s",buf);
+        fflush(stdout);
     }
-    // if ((*pfds)[SOCKET_INDEX].revents & POLLOUT) {
-    //     // handle socket output event
-    // }
-    // char buff[MAX_MESSAGE_SIZE];
-    // int n;
-    // for (;;) {
-    //     bzero(buff, sizeof(buff));
-    //     read(socket_fd, buff, sizeof(buff));
-    //     printf("From Server : %s", buff);
-    //     if ((strncmp(buff, "exit", 4)) == 0) {
-    //         printf("Client Exit...\n");
-    //         break;
-    //     }
-    // }
 }
 
 void handle_client_user_input(int socket_fd) {
