@@ -45,6 +45,32 @@ int server;
 const char *rooms[] = { "General", "Engineering", "Software Developers", "Support", "Random" };
 int num_rooms = 5; // sizeof(rooms) / sizeof(rooms[0]);
 
+char help_message[MAX_MESSAGE_SIZE] =
+    "\n========== CHAT SERVER HELP ==========\n"
+    "USER REGISTRATION:\n"
+    "  /user <username>              Set your username and join General.\n"
+    "\n"
+    "CHAT COMMANDS:\n"
+    "  /join <room name>             Join or switch to a chat room.\n"
+    "  /msg <username>:: <message>     Send a private message to a user.\n"
+    "  <message>                     Send a message to everyone in your room.\n"
+    "\n"
+    "INFORMATION COMMANDS:\n"
+    "  /rooms                        List all available chat rooms.\n"
+    "  /users                        List all connected, registered users.\n"
+    "  /users_in_my_room             List users currently in your room.\n"
+    "  /help                         Display this help message.\n"
+    "\n"
+    "AVAILABLE ROOMS:\n"
+    "  General | Engineering | Software Developers | Support | Random\n"
+    "\n"
+    "NOTES:\n"
+    "  - You must register with /user before using chat commands.\n"
+    "  - Room messages are only delivered to users in the same room.\n"
+    "  - Private messages are delivered only to the specified recipient.\n"
+    "  - Room names containing spaces must be entered exactly as shown.\n"
+    "=====================================\n";
+
 /**
  * 
  * Function declarations
@@ -79,6 +105,7 @@ void delete_disconnected_client_fd(int *i);
  * TODO: Do i need pfdi here? need probably one of sender_fd or index
  */
 void broadcast_to_senders_room(int sender_fd, char *buf, size_t nbytes);
+void send_private_message_to_username(int sender_fd, char *recipient_username, char *msg);
 void process_client_command(int sender_fd, char* buf);
 void set_username(int sender_fd, char *data);
 /**
@@ -379,6 +406,40 @@ void broadcast_to_senders_room(int sender_fd, char *buf, size_t nbytes) {
     }
 }
 
+void send_private_message_to_username(int sender_fd, char *recipient_username, char *msg) {
+    if (recipient_username == NULL || msg == NULL) {
+        char pm_resp[MAX_MESSAGE_SIZE] = "SERVER_ERR: Failed to send private message: No recipient username and message specified.\n";
+        if (send(sender_fd, pm_resp, strlen(pm_resp), 0) == -1) {
+            perror("send");
+        }
+        return;
+    }
+    int recipient_fd = find_fd_given_username(recipient_username);
+    if (recipient_fd == -1) {
+        char pm_resp[MAX_MESSAGE_SIZE];
+        snprintf(pm_resp, sizeof(pm_resp), "Failed to send private message: No user with name '%s' is connected to the server. Use '/users' to see the list of connected users.\n", recipient_username);
+        if (send(sender_fd, pm_resp, strlen(pm_resp), 0) == -1) {
+            perror("send");
+        }
+        return;
+    }
+    int user_index = find_fd_user_info_index(sender_fd);
+    if (user_index == -1) {
+        char username_uniq[MAX_MESSAGE_SIZE] = "Failed to send private message. Could not find your associated user info.\n";
+        fprintf(stderr, "Failed to send private message for %i fd client to %s\n", sender_fd, recipient_username);
+        if (send(sender_fd, username_uniq, strlen(username_uniq), 0) == -1) {
+            perror("send");
+        }
+        return;
+    }
+    // TODO: append [private]
+    char priv_msg[MAX_MESSAGE_SIZE + 2*MAX_USERNAME_ROOM_STRING_SIZE + 10];
+    snprintf(priv_msg, sizeof(priv_msg), "[PRIVATE] %s: %s\n", users[user_index].username, msg); // 
+    if (send(recipient_fd, priv_msg, strlen(priv_msg), 0) == -1) {
+        perror("send");
+    }
+}
+
 void process_client_command(int sender_fd, char* buf) {
 
     char *command = strtok(buf, " \r\n"); // take the first "token" of the buffer as the command, catch space or newline for commands without args
@@ -403,12 +464,10 @@ void process_client_command(int sender_fd, char* buf) {
     } else if (strcmp(command, "/join") == 0 && users[user_index].registered) {
         change_room(sender_fd, data);
     } else if (strcmp(command, "/msg") == 0 && users[user_index].registered) {
-        // data holds PM destination username, need to break off message part
-        // char *msg = strtok(*data, " "); // get rest of input as one string
-
-        // TODO: append [private]
-
-        // send PM
+        // private message requires different input tokenization: username of recipient, message
+        char *recipient_username = strtok(NULL, ": "); // get rest of input as one string
+        char *msg = strtok(NULL, "\n"); // get rest of input as one string
+        send_private_message_to_username(sender_fd, recipient_username, msg);
     } else if (strcmp(command, "/rooms") == 0 && users[user_index].registered) {
         print_available_rooms(sender_fd);
     } else if (strcmp(command, "/users") == 0 && users[user_index].registered) {
