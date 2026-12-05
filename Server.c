@@ -1,10 +1,13 @@
 /**
  * Joseph DeMarco
  *
- * TODO: describe server
+ * Unix & C Programming
+ * Final Project: TCP Chat Server and Clients
+ * 
+ * Server definition: handles chat organization, client handling, message handling, chat rooms and private messages
+ * file descriptor management and polling
  */
 
-#include <errno.h> // TODO: remove?
 #include <netdb.h> 
 #include <netinet/in.h>
 #include <poll.h>
@@ -52,7 +55,7 @@ char help_message[MAX_MESSAGE_SIZE] =
     "\n"
     "CHAT COMMANDS:\n"
     "  /join <room name>             Join or switch to a chat room.\n"
-    "  /msg <username>:: <message>     Send a private message to a user.\n"
+    "  /msg <username>: <message>     Send a private message to a user.\n"
     "  <message>                     Send a message to everyone in your room.\n"
     "\n"
     "INFORMATION COMMANDS:\n"
@@ -132,6 +135,8 @@ void print_user_in_current_user_room(int sender_fd);
  */
 int main() {
     // TODO: remove ipv6 references
+    // TODO: partial sends?
+    // TODO: errors to stderr
 
     // create fds and user storage allocation
     pfds = malloc(sizeof *pfds * fd_size);
@@ -272,7 +277,9 @@ void handle_new_connection() {
         add_fd_to_pfds(newfd);
 
         char username_req[MAX_MESSAGE_SIZE] = "Welcome to the chat server. Please input your username using the `/user <username>` command before you can send any messages.\n";
-        send(newfd, username_req, strlen(username_req), 0);
+        if (send(newfd, username_req, strlen(username_req), 0) == -1) {
+            perror("send");
+        }
         printf("pollserver: new connection from socket %d\n", newfd);
     }
 }
@@ -304,12 +311,19 @@ void add_fd_to_pfds(int newfd) {
 }
 
 void handle_client_data(int *pfd_i) {
-    char buf[MAX_MESSAGE_SIZE + 1]; // Buffer for client data + 1 for null termination
+    // handle size 1024 as one message, overflow becomes a second message
+    char buf[MAX_MESSAGE_SIZE + 2]; // Buffer for client data + 2 for null termination and ensuring newline on overflow message
 
-    int nbytes = recv(pfds[*pfd_i].fd, buf, sizeof(buf) -1, 0); // save one char for \0
+    int nbytes = recv(pfds[*pfd_i].fd, buf, sizeof(buf) -2, 0); // save two chars for \n\0
 
-    if (nbytes > 0) { // add null terminator for string handling
-        buf[nbytes] = '\0';
+    // if a message is larger than the limit, add a newline and process the overflow as a new message
+    if (nbytes > 0) {
+        if (buf[nbytes-1] != '\n') { // if message is at overflow and doesn't already have a newline, add one, and add terminator
+            buf[nbytes] = '\n';
+            buf[nbytes+1] = '\0';
+        } else { // newline already present at end of message, add terminator
+            buf[nbytes] = '\0';
+        }
     }
 
     int sender_fd = pfds[*pfd_i].fd;
@@ -326,11 +340,10 @@ void handle_client_data(int *pfd_i) {
         // broadcast disconnect message
         int user_index = find_fd_user_info_index(sender_fd);
         if (user_index == -1) {
-            printf("pollserver: fd %d has no user info while disconnecting. Skip disconnect broadcast", sender_fd);
-            return;
+            printf("pollserver: fd %d has no user info while disconnecting. Skip disconnect broadcast\n", sender_fd);
         }
         // Send disconnect to all, regardless of room, so users know a user cannot receive PMs anymore
-        if (users[user_index].registered) { // only broadcast disconnect if user had been registered 
+        if (user_index != -1 && users[user_index].registered) { // only broadcast disconnect if user had been registered 
             snprintf(buf, sizeof(buf), "USER DISCONNECT: %s has disconnected.\n", users[user_index].username);
             for(int j = 0; j < user_count; j++) {
                 int dest_fd = users[j].user_fd;
@@ -357,8 +370,8 @@ void handle_client_data(int *pfd_i) {
 }
 
 void delete_disconnected_client_fd(int *i) {
-    int user_index = find_fd_user_info_index(pfds[*i].fd);
-
+    int fd_to_delete = pfds[*i].fd;
+    int user_index = find_fd_user_info_index(fd_to_delete);
     // Copy the one from the end over this one and decrease fd count
     close(pfds[*i].fd);
     if (*i != fd_count - 1)
@@ -366,7 +379,7 @@ void delete_disconnected_client_fd(int *i) {
     fd_count--;
 
     if(user_index == -1) { // could be server
-        fprintf(stderr, "delete_disconnected_client_fd: No user information found with fd %i from users. Fd closed.", pfds[*i].fd);
+        fprintf(stderr, "delete_disconnected_client_fd: No user information found with fd %i from users. Fd closed.\n", fd_to_delete);
         return;
     }
 
@@ -381,12 +394,14 @@ void broadcast_to_senders_room(int sender_fd, char *buf, size_t nbytes) {
     printf("pollserver: recv from fd %d: %ld bytes, %s", sender_fd, nbytes, buf);
     int user_index = find_fd_user_info_index(sender_fd);
     if(user_index == -1) {
-        fprintf(stderr, "Failed to find user index with fd %d. Skipping message.", sender_fd);
+        fprintf(stderr, "Failed to find user index with fd %d. Skipping message.\n", sender_fd);
         return;
     }
     if (!users[user_index].registered) { // user not registered, cannot send message yet
         char not_registered[MAX_MESSAGE_SIZE] = "SERVER_ERR: You must register with a username (`/user <username>`) before sending a message\n\0";
-        send(sender_fd, not_registered, strlen(not_registered), 0);
+        if (send(sender_fd, not_registered, strlen(not_registered), 0) == -1) {
+            perror("send");
+        }
         return;
     }
     // message with room and user prepended
@@ -443,9 +458,6 @@ void send_private_message_to_username(int sender_fd, char *recipient_username, c
 void process_client_command(int sender_fd, char* buf) {
 
     char *command = strtok(buf, " \r\n"); // take the first "token" of the buffer as the command, catch space or newline for commands without args
-    char *data = strtok(NULL, "\n"); // get rest of input as one string
-    // TODO: check for missing data
-    // TODO: how to get new 'data' buf size...
 
     if (command == NULL) return;
 
@@ -454,18 +466,22 @@ void process_client_command(int sender_fd, char* buf) {
         char find_user_permissions[MAX_MESSAGE_SIZE];
         snprintf(find_user_permissions, sizeof(find_user_permissions), "SERVER_ERR: Could not find user info for fd: %i. Skipping command.\n", sender_fd);
         fprintf(stderr, "Could not find user info for fd: %i. Skipping command.\n", sender_fd);
-        send(sender_fd, find_user_permissions, strlen(find_user_permissions), 0);
+        if (send(sender_fd, find_user_permissions, strlen(find_user_permissions), 0) == -1) {
+            perror("send");
+        }
         return;
     }
 
     if (strcmp(command, "/user") == 0) {
+        char *data = strtok(NULL, "\n"); // get rest of input as one string
         set_username(sender_fd, data);
     // user must be registered for commands other than /users and /help
     } else if (strcmp(command, "/join") == 0 && users[user_index].registered) {
+        char *data = strtok(NULL, "\n"); // get rest of input as one string
         change_room(sender_fd, data);
     } else if (strcmp(command, "/msg") == 0 && users[user_index].registered) {
         // private message requires different input tokenization: username of recipient, message
-        char *recipient_username = strtok(NULL, ": "); // get rest of input as one string
+        char *recipient_username = strtok(NULL, ":"); // get rest of input as one string
         char *msg = strtok(NULL, "\n"); // get rest of input as one string
         send_private_message_to_username(sender_fd, recipient_username, msg);
     } else if (strcmp(command, "/rooms") == 0 && users[user_index].registered) {
@@ -478,39 +494,52 @@ void process_client_command(int sender_fd, char* buf) {
         print_user_in_current_user_room(sender_fd);
     } else if (strcmp(command, "/help") == 0) {
         // list commands
+        if (send(sender_fd, help_message, strlen(help_message), 0) == -1) {
+            perror("send");
+        }
     } else { // others? help?
         char invalid_command[MAX_MESSAGE_SIZE];
         snprintf(invalid_command, MAX_MESSAGE_SIZE, "INPUT_ERR: Invalid or Unauthorized command: '%s'.\n\
     Leading character '/' reserved for command input.\n\
     Ensure you are registered with a username set using `/user`.\n", command);
-        send(sender_fd, invalid_command, strlen(invalid_command), 0);
+        if (send(sender_fd, invalid_command, strlen(invalid_command), 0) == -1) {
+            perror("send");
+        }
     }
 }
 
 void set_username(int sender_fd, char *data) {
     if (data == NULL) {
         char missing_data[MAX_MESSAGE_SIZE] = "INPUT_ERR: `/user` command input missing username\n";
-        send(sender_fd, missing_data, strlen(missing_data), 0);
+        if (send(sender_fd, missing_data, strlen(missing_data), 0) == -1) {
+            perror("send");
+        }
         return;
     }
     if (find_fd_given_username(data) != -1) { // existing fd found with username
         char username_uniq[MAX_MESSAGE_SIZE];
-        snprintf(username_uniq, sizeof(username_uniq), "Usename %s already in use. Please try again for a unique username\n", data);
-        send(sender_fd, username_uniq, strlen(username_uniq), 0);
+        snprintf(username_uniq, sizeof(username_uniq), "Username %s already in use. Please try again for a unique username\n", data);
+        if (send(sender_fd, username_uniq, strlen(username_uniq), 0) == -1) {
+            perror("send");
+        }
         return;
     }
     // Username unique: no existing fd with given username found
     int user_index = find_fd_user_info_index(sender_fd);
     if (user_index == -1) {
         char username_uniq[MAX_MESSAGE_SIZE] = "Failed to set username. Could not find associated user info\n";
-        fprintf(stderr, "Failed to set username for %i fd client", sender_fd);
-        send(sender_fd, username_uniq, strlen(username_uniq), 0);
+        fprintf(stderr, "Failed to set username for %i fd clien\nt", sender_fd);
+        if (send(sender_fd, username_uniq, strlen(username_uniq), 0) == -1) {
+            perror("send");
+        }
         return;
     }
     if (strlen(data) >= MAX_USERNAME_ROOM_STRING_SIZE) {
         char username_uniq[MAX_MESSAGE_SIZE] = "Input username is too long. Please try again.\n";
-        fprintf(stderr, "Failed to set username for %i fd client: username too long", sender_fd);
-        send(sender_fd, username_uniq, strlen(username_uniq), 0);
+        fprintf(stderr, "Failed to set username for %i fd client: username too long\n", sender_fd);
+        if (send(sender_fd, username_uniq, strlen(username_uniq), 0) == -1) {
+            perror("send");
+        }
         return;
     }
     // set valid username, registered, and default room
@@ -521,7 +550,9 @@ void set_username(int sender_fd, char *data) {
     strncpy(users[user_index].room, "General\0", sizeof(users[user_index].room));
     char username_uniq[MAX_MESSAGE_SIZE];
     snprintf(username_uniq, MAX_MESSAGE_SIZE, "Username successfully set, welcome to the '%s' chat. You have been granted chatting privileges.\n", users[user_index].room);
-    send(sender_fd, username_uniq, strlen(username_uniq), 0);
+    if (send(sender_fd, username_uniq, strlen(username_uniq), 0) == -1) {
+        perror("send");
+    }
 
     // broadcast successful user registration/joining of General room
     char user_joined[MAX_MESSAGE_SIZE];
@@ -550,7 +581,9 @@ void change_room(int sender_fd, char *new_room) {
     // change current fd associated room
     if (new_room == NULL) {
         char missing_data[MAX_MESSAGE_SIZE] = "INPUT_ERR: `/join` command input missing room name. Use `/rooms` to list available rooms\n";
-        send(sender_fd, missing_data, strlen(missing_data), 0);
+        if (send(sender_fd, missing_data, strlen(missing_data), 0) == -1) {
+            perror("send");
+        }
         return;
     }
     // ensure room exists
@@ -561,14 +594,18 @@ void change_room(int sender_fd, char *new_room) {
     if (!valid_room) { // room does not exist
         char set_room_resp[MAX_MESSAGE_SIZE];
         snprintf(set_room_resp, sizeof(set_room_resp), "Failed to change room. Could not find room: %s. Use `/rooms` to list available rooms.\n", new_room);
-        send(sender_fd, set_room_resp, strlen(set_room_resp), 0);
+        if (send(sender_fd, set_room_resp, strlen(set_room_resp), 0) == -1) {
+            perror("send");
+        }
         return;
     }
     int user_index = find_fd_user_info_index(sender_fd);
     if (user_index == -1) {
         char set_room_resp[MAX_MESSAGE_SIZE] = "Failed to change room. Could not find associated user info\n";
-        fprintf(stderr, "Failed to set username for %i fd client", sender_fd);
-        send(sender_fd, set_room_resp, strlen(set_room_resp), 0);
+        fprintf(stderr, "Failed to set username for %i fd client\n", sender_fd);
+        if (send(sender_fd, set_room_resp, strlen(set_room_resp), 0) == -1) {
+            perror("send");
+        }
         return;
     }
 
@@ -593,23 +630,31 @@ void change_room(int sender_fd, char *new_room) {
 void print_available_rooms(int sender_fd) {
     // loop through rooms and send each name
     char room_list_prefix[MAX_MESSAGE_SIZE] = "Available rooms:\n";
-    send(sender_fd, room_list_prefix, strlen(room_list_prefix), 0);
+    if (send(sender_fd, room_list_prefix, strlen(room_list_prefix), 0) == -1) {
+        perror("send");
+    }
     for(int i = 0; i < num_rooms; i++) {
         char room[MAX_MESSAGE_SIZE];
         snprintf(room, sizeof(room), "     %s\n", rooms[i]);
-        send(sender_fd, room, strlen(room), 0);
+        if (send(sender_fd, room, strlen(room), 0) == -1) {
+            perror("send");
+        }
     }
 }
 
 void print_connected_user_usernames(int sender_fd) {
     // loop through array of users and send list
     char connected_users_prefix[MAX_MESSAGE_SIZE] = "Connected Users:\n";
-    send(sender_fd, connected_users_prefix, strlen(connected_users_prefix), 0);
+    if (send(sender_fd, connected_users_prefix, strlen(connected_users_prefix), 0) == -1) {
+        perror("send");
+    }
     for(int i = 0; i < user_count; i++) {
         if (!users[i].registered) continue; // only registered users
         char connected_user[MAX_MESSAGE_SIZE];
         snprintf(connected_user, sizeof(connected_user), "     %s\n", users[i].username);
-        send(sender_fd, connected_user, strlen(connected_user), 0);
+        if (send(sender_fd, connected_user, strlen(connected_user), 0) == -1) {
+            perror("send");
+        }
     }
 }
 
@@ -617,12 +662,14 @@ void print_user_in_current_user_room(int sender_fd) {
     // loop through array of users to send list of users in current user's room
     int user_index = find_fd_user_info_index(sender_fd);
     if(user_index == -1) {
-        fprintf(stderr, "Failed to find user index with fd %d. Skipping message.", sender_fd);
+        fprintf(stderr, "Failed to find user index with fd %d. Skipping message.\n", sender_fd);
         return;
     }
     char connected_users_prefix[MAX_MESSAGE_SIZE];
     snprintf(connected_users_prefix, sizeof(connected_users_prefix), "Users in %s\n", users[user_index].room);
-    send(sender_fd, connected_users_prefix, strlen(connected_users_prefix), 0);
+    if (send(sender_fd, connected_users_prefix, strlen(connected_users_prefix), 0) == -1) {
+        perror("send");
+    }
     for(int i = 0; i < user_count; i++) {
         if (!users[i].registered) continue; // only registered users
 
@@ -630,6 +677,8 @@ void print_user_in_current_user_room(int sender_fd) {
         if (strcmp(users[i].room, users[user_index].room) != 0) continue;
         char connected_user[MAX_MESSAGE_SIZE];
         snprintf(connected_user, sizeof(connected_user), "     %s\n", users[i].username);
-        send(sender_fd, connected_user, strlen(connected_user), 0);
+        if (send(sender_fd, connected_user, strlen(connected_user), 0) == -1) {
+            perror("send");
+        }
     }
 }

@@ -1,10 +1,16 @@
 /**
  * Joseph DeMarco
+ *
+ * Unix & C Programming
+ * Final Project: TCP Chat Server and Clients
  * 
- * TODO: describe client
+ * Client definition:
+ * 
+ * Client connects to the server and is able to send and receive messages. Handles
+ * stdin from the command line to receive user messages.
  */
 
-#include <arpa/inet.h> // inet_addr()
+#include <arpa/inet.h>
 #include <netdb.h>
 #include <poll.h>
 #include <stdio.h>
@@ -23,7 +29,6 @@
  * Get socket and connect
  */
 int connect_to_server();
-// TODO: doc comments
 void handle_client(int socket_fd, struct pollfd *pfds);
 void handle_client_user_input(int socket_fd);
 
@@ -69,7 +74,6 @@ int connect_to_server() {
     query.ai_family = AF_INET;
     query.ai_socktype = SOCK_STREAM;
 
-    // TODO: detemine if NULL or a hostname??
     int res;
     if ((res = getaddrinfo("127.0.0.1", PORT, &query, &server_info)) != 0) {
         fprintf(stderr, "getaddrinfo: %s\n", gai_strerror(res));
@@ -85,7 +89,6 @@ int connect_to_server() {
             perror("client: socket failed");
             exit(1);
         }
-        // TODO: set an IP?? servaddr.sin_addr.s_addr = inet_addr("127.0.0.1");
 
         // connect the client socket to server socket
         if (connect(socket_fd, p->ai_addr, p->ai_addrlen) != 0) {
@@ -122,7 +125,6 @@ void handle_client(int socket_fd, struct pollfd *pfds)
             perror("client: recv");
             exit(1);
         } else if (numbytes == 0) {
-            // TODO: handle server disconnect
             printf("Server disconnect: exiting");
             exit(0);
         }
@@ -143,13 +145,8 @@ void handle_client_user_input(int socket_fd) {
         perror("client: fgets");
         return;
     }
-    send(socket_fd, input, strlen(input), 0);
-    // TODO: parse input for specific commands:
-    /**
-     * exit
-     * /room room name
-     * /PM username
-     * /disconnect
-     */
+    if (send(socket_fd, input, strlen(input), 0) == -1) {
+        perror("send");
+    }
 }
 
