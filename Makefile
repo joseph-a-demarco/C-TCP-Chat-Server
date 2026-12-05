@@ -9,6 +9,8 @@
 CC = gcc
 CFLAGS = -Wall -Wextra
 
+.PHONY: all clean
+
 all: server client
 
 server: Server.c

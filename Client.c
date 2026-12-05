@@ -20,7 +20,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-#define MAX_MESSAGE_SIZE 256 // bytes
+#define MAX_MESSAGE_SIZE 1024 // bytes
 #define PORT "8000"
 #define STDIN_INDEX 0
 #define SOCKET_INDEX 1
@@ -36,7 +36,10 @@ int main()
 {
     // create fds storage allocation
     struct pollfd *pfds = malloc(sizeof *pfds * 2); // track 2 fds, stdin and server
-
+    if (pfds == NULL) {
+        perror("malloc");
+        return 1;
+    }
     // Add STDIN to client polling
     pfds[STDIN_INDEX].fd = STDIN_FILENO;
     pfds[STDIN_INDEX].events = POLLIN;
@@ -145,7 +148,7 @@ void handle_client_user_input(int socket_fd) {
         perror("client: fgets");
         return;
     }
-    if (send(socket_fd, input, strlen(input), 0) == -1) {
+    if (send(socket_fd, input, strlen(input), MSG_NOSIGNAL) == -1) {
         perror("send");
     }
 }
